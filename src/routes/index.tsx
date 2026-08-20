@@ -2,8 +2,8 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { useMemo, useState } from "react";
-import { Search, TrendingUp, Users, MapPin, ArrowUpRight } from "lucide-react";
-import { loadIndex, formatEUR, formatNum, type IndexRow } from "@/lib/data";
+import { Search, TrendingUp, Users, MapPin, ArrowUpRight, Navigation } from "lucide-react";
+import { loadIndex, formatEUR, formatNum, resolveMunicipalityFromAddress, type IndexRow } from "@/lib/data";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -19,6 +19,9 @@ function Home() {
   const { data, isLoading } = useQuery({ queryKey: ["index"], queryFn: loadIndex });
   const [q, setQ] = useState("");
   const [highlight, setHighlight] = useState(-1);
+  const [addressInput, setAddressInput] = useState("");
+  const [addressError, setAddressError] = useState("");
+  const [isResolvingAddress, setIsResolvingAddress] = useState(false);
   const router = useRouter();
 
   const filtered = useMemo(() => {
@@ -40,6 +43,32 @@ function Home() {
       population: pop,
     };
   }, [data]);
+
+  const handleAddressSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = addressInput.trim();
+    if (!trimmed) {
+      setAddressError("Enter a Belgian street address or municipality.");
+      return;
+    }
+
+    setIsResolvingAddress(true);
+    setAddressError("");
+
+    try {
+      const match = await resolveMunicipalityFromAddress(trimmed);
+      if (!match) {
+        setAddressError("We couldn’t match that address to a Belgian municipality. Try a clearer address, street + city, or municipality name.");
+        return;
+      }
+
+      router.navigate({ to: "/m/$refnis", params: { refnis: match.refnis } });
+    } catch {
+      setAddressError("The address lookup failed. Please try a different Belgian address.");
+    } finally {
+      setIsResolvingAddress(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 pt-10 md:pt-20">
@@ -68,8 +97,33 @@ function Home() {
         initial={{ opacity: 0, y: 30 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.15, duration: 0.7 }}
-        className="mx-auto mt-10 max-w-2xl"
+        className="mx-auto mt-10 max-w-2xl space-y-4"
       >
+        <form onSubmit={handleAddressSubmit} className="glass rounded-2xl p-3 shadow-2xl">
+          <label className="mb-2 block text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+            Address lookup
+          </label>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="flex flex-1 items-center gap-3 rounded-xl border border-white/10 bg-black/5 px-3 py-2.5">
+              <Navigation className="h-4 w-4 text-muted-foreground" />
+              <input
+                value={addressInput}
+                onChange={(event) => setAddressInput(event.target.value)}
+                placeholder="Rue de la Loi 1, Brussels 1000"
+                className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isResolvingAddress || !addressInput.trim()}
+              className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[oklch(var(--aurora-1))] to-[oklch(var(--aurora-2))] px-4 py-2.5 text-sm font-medium text-white disabled:opacity-60"
+            >
+              {isResolvingAddress ? "Checking…" : "Get municipality price"}
+            </button>
+          </div>
+          {addressError && <p className="mt-2 text-xs text-destructive">{addressError}</p>}
+        </form>
+
         <div className="relative mx-auto">
           <div className="glass flex items-center gap-3 rounded-2xl px-5 py-4 shadow-2xl">
             <Search className="h-5 w-5 text-muted-foreground" />
